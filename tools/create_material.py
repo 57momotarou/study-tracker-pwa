@@ -216,19 +216,26 @@ def gui():
     if not subject:return
     title=simpledialog.askstring("資料名","資料名",initialvalue=path.stem,parent=root)
     if not title:return
-    password=simpledialog.askstring("暗号化","12文字以上のパスフレーズ（iPhoneでも使用）",show="*",parent=root)
-    if not password:return
-    again=simpledialog.askstring("暗号化","同じパスフレーズを再入力",show="*",parent=root)
-    if password!=again or len(password)<12:
-        messagebox.showerror("確認","パスフレーズが一致しないか、短すぎます。");return
+    from sync_materials import load_config, register_material
+    cfg=load_config()
+    password=None
+    if not cfg:
+        if not messagebox.askyesno("同期設定", "PC同期が未設定です。手動転送用の資料を作りますか？\n自動同期するには先に start-sync.cmd で接続を設定してください。"):
+            root.destroy(); return
+        password=simpledialog.askstring("暗号化","12文字以上のパスフレーズ（iPhoneでも使用）",show="*",parent=root)
+        if not password:return
+        again=simpledialog.askstring("暗号化","同じパスフレーズを再入力",show="*",parent=root)
+        if password!=again or len(password)<12:
+            messagebox.showerror("確認","パスフレーズが一致しないか、短すぎます。");return
     root.deiconify();root.title("MyStudy 資料生成")
     label=tk.Label(root,text="ローカルAIで処理します。終了までお待ちください。",padx=20,pady=24);label.pack()
     root.protocol("WM_DELETE_WINDOW",lambda:None)
     def progress(s):
         label.configure(text=s);root.update()
     try:
-        output,n,empty=create_package(path,subject,title,password,progress)
-        messagebox.showinfo("完了",f"{n}問生成しました。\n文字抽出・要約なしのページ：{empty}\n保存先：\n{output}\n\n暗号化資料をアプリの「資料」から読み込んでください。")
+        output,n,empty=(register_material(path,subject,title,cfg,progress) if cfg else create_package(path,subject,title,password,progress))
+        next_step="同期ウィンドウが起動中なら、同じWi-FiのiPhoneでアプリを開くと取得できます。" if cfg else "暗号化資料をアプリの「資料」から読み込んでください。"
+        messagebox.showinfo("完了",f"{n}問生成しました。\n文字抽出・要約なしのページ：{empty}\n保存先：\n{output}\n\n{next_step}")
         if os.name=="nt":os.startfile(output.parent)
     except Exception as exc:
         messagebox.showerror("生成できませんでした",str(exc))

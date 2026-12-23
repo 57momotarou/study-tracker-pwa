@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'study-tracker-app-cache-';
-const CACHE = `${CACHE_PREFIX}v76`;
+const CACHE = `${CACHE_PREFIX}v77`;
 const APP_SHELL = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './app.js',
   './private-data.js',
   './materials.js',
+  './material-sync.js',
   './study-planner.js',
   './data.js',
   './curriculum.js',

@@ -18,7 +18,7 @@ const KEYS = {
 let state = { currentSemesterId:1, enrollments:{}, progress:{}, records:{}, applications:[], privateData:null, badgePreferences:{goals:[],confirmedManual:[]}, planSnapshots:{}, simulation:{}, activeSubjectFilter:'all' };
 
 document.addEventListener('DOMContentLoaded', () => {
-  loadState(); setupNav(); setupDataTransfer(); setupSettingsHub(); setupPrivateData(); setupCalendarTouchGuard(); setupLessonInteractions(); setupScheduleRefresh(); render(); registerSW();
+  loadState(); setupNav(); setupDataTransfer(); setupSettingsHub(); setupPrivateData(); setupCalendarTouchGuard(); setupLessonInteractions(); setupScheduleRefresh(); render(); registerSW(); setupMaterialSync();
 });
 
 const SAVE_JOURNAL = 'cp-save-journal-v1';

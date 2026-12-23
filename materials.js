@@ -72,7 +72,7 @@ async function materialStore(action,value) {
     const write=action==='put'||action==='delete', tx=db.transaction(write?['materials','metadata']:[action==='all'?'metadata':'materials'],write?'readwrite':'readonly');
     const store=tx.objectStore(action==='all'?'metadata':'materials');
     const req=action==='all'?store.getAll():action==='get'?store.get(value):action==='put'?store.put(value):store.delete(value);
-    if(action==='put')tx.objectStore('metadata').put({id:value.id,title:value.title,subject:value.subject,pageCount:value.pages.length,questionCount:value.questions.length,importedAt:value.importedAt});
+    if(action==='put')tx.objectStore('metadata').put({id:value.id,title:value.title,subject:value.subject,pageCount:value.pages.length,questionCount:value.questions.length,importedAt:value.importedAt,syncRevision:value.syncRevision||null});
     if(action==='delete')tx.objectStore('metadata').delete(value);
     tx.oncomplete=()=>resolve(req.result);
     tx.onabort=tx.onerror=()=>reject(new Error('端末に資料を保存・読み込みできません。空き容量をご確認ください。'));
@@ -114,8 +114,9 @@ async function renderMaterialsPage() {
   const token=++materialRenderToken;materialReleaseImage();root.replaceChildren();
   try {
     if(materialView.screen==='library'){
-      const box=materialCard('学習資料');
-      box.append(materialStatus('資料はこの端末内だけに保存します。PCで作成した暗号化資料を読み込んでください。'));
+      root.append(materialEl('h2','学習資料','material-heading'),renderMaterialSyncPanel());
+      const box=materialCard('手動で資料を読み込む');
+      box.append(materialStatus('同期を使わない場合は、PCで作成した暗号化資料を手動で読み込めます。'));
       const form=materialEl('form',undefined,'material-form');form.dataset.dirty='false';
       const file=materialEl('input');file.type='file';file.accept='.mstudy,application/octet-stream';file.required=true;file.setAttribute('aria-label','学習資料ファイル');
       const pw=materialEl('input');pw.type='password';pw.placeholder='資料のパスフレーズ';pw.required=true;pw.autocomplete='off';pw.setAttribute('aria-label','資料のパスフレーズ');
@@ -123,6 +124,7 @@ async function renderMaterialsPage() {
       const status=materialStatus('');form.append(file,pw,submit,status);form.addEventListener('input',()=>{form.dataset.dirty='true';});
       form.addEventListener('submit',async e=>{
         e.preventDefault();if(materialBusy||!file.files[0]||!pw.value)return;
+        if(materialSyncRunning){status.textContent='同期の終了後に読み込んでください。';return;}
         materialBusy=true;dataTransferInProgress=true;submit.disabled=true;status.textContent='端末内で復号・保存しています…';
         try{
           const selected=file.files[0];if(selected.size>MATERIAL_MAX)throw new Error('1資料は100MBまでです。PCで分割してください。');
@@ -166,7 +168,7 @@ async function renderMaterialsPage() {
       const more=materialEl('details');more.append(materialEl('summary','ファイル管理'));
       more.append(materialButton('原本PDFを保存',()=>materialSaveFile(new Blob([materialDecode(bundle.pdf)],{type:'application/pdf'}),'slide.pdf')),
         materialButton('暗号化資料を再保存',()=>materialSaveFile(bundle.original,'study-material.mstudy')),
-        materialButton('この端末から削除',async()=>{if(confirm('この端末内の資料を削除しますか？ 元のPCファイルは削除されません。')){try{await materialStore('delete',bundle.id);materialGo('library');}catch(e){alert(e.message);}}}));
+        materialButton('この端末から削除',async()=>{if(materialSyncRunning){alert('同期の終了後に削除してください。');return;}if(confirm('この端末内の資料を削除しますか？ 元のPCファイルは削除されません。PCに同期対象がある場合は次回再取得します。')){try{await materialStore('delete',bundle.id);materialGo('library');}catch(e){alert(e.message);}}}));
       card.append(more);root.append(card);return;
     }
     if(materialView.screen==='summary'){

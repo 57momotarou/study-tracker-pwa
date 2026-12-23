@@ -5,6 +5,7 @@
 ## 非公開データの厳守
 
 - Gitには汎用プログラム、汎用ドキュメント、明らかな架空テストデータのみを追加する。学校名、所属、実科目名・コード、実授業内容、資料、学事日程の実値、個人予定、学習記録、成績、生成データ、非公開JSONやバックアップは扱わない。
+- PC同期は同じLAN内の認証済みHTTPSのみ。公開証明書・鍵・接続設定・同期フォルダはGit管理外で生成し、認証も資料もクラウドに送らない。
 - 非公開マスターは端末内の専用JSON、講義資料は端末内DBと暗号化ファイルで管理する。外部AI API・クラウドストレージへの資料送信は実装しない。
 - 学校別ルールや日程の実値は専用JSONから読み込む。コード例やテストにも実データを使わない。
 - 公開を前提にする場合、現行ソースだけでなく履歴、ブランチ、タグ、リリース等の確認が必要。既存履歴を無断で削除・公開しない。
@@ -21,6 +22,7 @@
 ## 検証
 - JSはnode --check、ロジックはTZ=Asia/Tokyo node tests/regression.cjs。
 - 資料関連はnode tests/materials-unit.cjs（架空PDF、Python依存ライブラリが必要）。
+- 同期関連は python tests/sync_server.py と node tests/material-sync-unit.cjs（架空データのみ）。
 - Playwright＋Chromiumの用意された環境でnode tests/browser.cjsとnode tests/materials.cjs。
 - ローカル確認はプロジェクトルートでpython -m http.server 8000。実ブラウザー・実機未検証は明記する。
 - 配布する場合はプログラムだけのZIPを使用し、個人データや履歴を混ぜない。HANDOFF.mdとREVIEW.mdを更新する。

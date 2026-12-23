@@ -81,7 +81,7 @@ test('新規端末でバックアップからマスター・記録を復元',()=
 });
 test('資料機能は同じ保存形式と回答判定を維持',()=>{
  assert.equal(run('MATERIAL_FORMAT'),'my-study-tracker-materials');
- assert.equal(run('APP_VERSION'),'76');
+ assert.equal(run('APP_VERSION'),'77');
  assert.equal(run('studyAnswerCorrect({answer:"ABC",aliases:[]}," ＡＢＣ。 ","written")'),true);
  assert.equal(run('studyAnswerCorrect({answer:"ABC",aliases:[]},"AB","written")'),false);
 });

@@ -34,3 +34,13 @@ __pycache__/
 !/icon-192.png
 !/icon-512.png
 !/icon-512-maskable.png
+
+# Local TLS / pairing credentials must never enter Git
+*.pem
+*.key
+*.cer
+*.crt
+*.p12
+*.pfx
+*.mobileconfig
+lan-sync/

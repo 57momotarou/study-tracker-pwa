@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; font-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="theme-color" content="#0a0e1a">
+  <meta name="description" content="履修科目、受講進捗、締切をまとめて管理する学習トラッカー">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="my-study-tracker">
+  <title>my-study-tracker</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+  <header class="header">
+    <div class="header-inner">
+      <div class="header-left">
+        <span class="header-logo">my-study-tracker</span>
+        <button class="header-sem-trigger" id="header-sem-trigger" aria-label="学期切り替え">
+          <span id="header-semester">読み込み中...</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="10" height="10" style="margin-left:3px;flex-shrink:0"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+      </div>
+      <div class="header-right">
+        <button class="header-settings-btn" id="header-settings-btn" aria-label="設定">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 学期ドロワー -->
+  <div id="sem-overlay" style="display:none;position:fixed;inset:0;z-index:290" onclick="closeSemDrawer()"></div>
+  <div id="sem-drawer" style="display:none;position:fixed;z-index:300;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:8px;min-width:190px;box-shadow:0 8px 32px rgba(0,0,0,0.5)">
+    <div id="sem-drawer-list"></div>
+  </div>
+
+  <main class="main">
+    <section id="private-gate" class="card" hidden>
+      <div class="card-label">PRIVATE DATA</div><h1 class="card-title">非公開データを読み込む</h1>
+      <p class="settings-note">科目情報と生活時間は、この端末だけに保存します。以前のアプリから移行する場合は、保存したバックアップを復元してください。新規登録の場合は専用JSONを選んでください。読み込み前の学習記録もそのまま残しています。</p>
+      <button class="data-transfer-btn primary" id="initial-restore-btn">バックアップを復元</button>
+      <p id="initial-restore-status" class="data-transfer-status" role="status" aria-live="polite"></p>
+      <button class="data-transfer-btn" data-private-import>非公開データを選ぶ</button>
+      <button type="button" class="data-transfer-btn" onclick="activatePage('materials')">資料・一問一答を使う</button>
+      <p class="settings-note">JSONをGitHubへアップロードしないでください。別の端末で使う場合も、その端末で読み込みます。</p>
+      <p data-private-status role="status" class="settings-note"></p>
+    </section>
+    <input type="file" id="private-import-input" accept="application/json,.json" hidden>
+
+
+    <!-- ===== 今日タブ ===== -->
+    <div class="page active" id="page-today">
+      <p class="settings-note" data-schedule-note hidden></p>
+      <div id="today-alerts"></div>
+      <section class="card notice-card" id="study-notices" aria-labelledby="study-notices-title">
+        <div class="card-label">NOTICE</div><h2 class="card-title" id="study-notices-title">お知らせ</h2>
+        <div id="study-notice-list"></div>
+      </section>
+
+      <div class="card">
+        <div class="card-label">TODAY</div>
+        <div class="card-title" id="today-date"></div>
+        <div id="today-timetable"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">DEADLINE</div>
+        <div class="card-title">締切</div>
+        <div id="today-upcoming"></div>
+      </div>
+    </div>
+
+    <!-- ===== 進捗タブ ===== -->
+    <div class="page" id="page-progress">
+      <p class="settings-note" data-schedule-note hidden></p>
+      <div class="progress-tabs" aria-label="進捗の表示">
+        <button type="button" data-progress-view="learning" aria-pressed="true" onclick="setProgressView('learning')">コマ・期末</button>
+        <button type="button" data-progress-view="grades" aria-pressed="false" onclick="setProgressView('grades')">成績・単位</button>
+      </div>
+      <div id="progress-study-day" class="progress-study-day"></div>
+      <div id="progress-subject-list"></div>
+    </div>
+
+    <!-- ===== バッジタブ ===== -->
+    <div class="page" id="page-badges">
+      <div class="card">
+        <div class="card-label">BADGES</div>
+        <div class="card-title">オープンバッジ</div>
+        <div id="badge-summary"></div>
+      </div>
+      <div id="badge-list-container"></div>
+    </div>
+
+    <!-- ===== 予定タブ（月カレンダー） ===== -->
+    <div class="page" id="page-schedule">
+      <p class="settings-note" data-schedule-note hidden></p>
+      <div class="planner-tabs" aria-label="スケジュールの表示">
+        <button data-planner-view="month" onclick="setPlannerView('month')" aria-pressed="true">月</button>
+        <button data-planner-view="week" onclick="setPlannerView('week')" aria-pressed="false">1週間</button>
+        <button data-planner-view="overview" onclick="setPlannerView('overview')" aria-pressed="false">全体</button>
+      </div>
+      <div id="month-study-total" class="month-study-total" role="status"></div>
+      <div id="study-planner"></div>
+      <div class="card" id="month-card" hidden>
+        <div class="card-label">SCHEDULE</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <div class="card-title" style="margin-bottom:0">スケジュール</div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button type="button" aria-label="前の月" onclick="shiftScheduleMonth(-1)" style="background:var(--bg3);border:1px solid var(--border);color:var(--text2);padding:4px 12px;border-radius:6px;cursor:pointer;font-size:16px">‹</button>
+            <span id="schedule-month-label" style="font-size:14px;font-weight:700;min-width:80px;text-align:center"></span>
+            <button type="button" aria-label="次の月" onclick="shiftScheduleMonth(1)" style="background:var(--bg3);border:1px solid var(--border);color:var(--text2);padding:4px 12px;border-radius:6px;cursor:pointer;font-size:16px">›</button>
+          </div>
+        </div>
+        <div id="schedule-month"></div>
+        <div id="schedule-day-details" aria-live="polite"></div>
+        <div id="schedule-plan-status"></div>
+      </div>
+
+    </div>
+
+    <!-- ===== 設定タブ ===== -->
+    <div class="page" id="page-settings">
+      <div class="settings-heading"><div class="card-label">SETTINGS</div><h1>学びの設定</h1><p>履修の準備も、大学の情報もここから。</p></div>
+      <div class="settings-tabs" role="tablist" aria-label="設定メニュー">
+        <button type="button" role="tab" id="settings-tab-enrollment" data-settings-tab="enrollment" aria-controls="settings-enrollment" aria-selected="true">履修設定</button>
+        <button type="button" role="tab" id="settings-tab-guide" data-settings-tab="guide" aria-controls="settings-guide" aria-selected="false">学生ガイド</button>
+        <button type="button" role="tab" id="settings-tab-planning" data-settings-tab="planning" aria-controls="settings-planning" aria-selected="false">予定設定</button>
+        <button type="button" role="tab" id="settings-tab-data" data-settings-tab="data" aria-controls="settings-data" aria-selected="false">データ</button>
+        <button type="button" role="tab" id="settings-tab-records" data-settings-tab="records" aria-controls="settings-records" aria-selected="false">学習記録</button>
+        <button type="button" role="tab" id="settings-tab-help" data-settings-tab="help" aria-controls="settings-help" aria-selected="false">使い方・仕様</button>
+      </div>
+      <div id="settings-enrollment" role="tabpanel" aria-labelledby="settings-tab-enrollment">
+      <div class="semester-tabs" id="semester-tabs"></div>
+      <button type="button" class="simulation-entry" onclick="activatePage('simulation')"><span>毎学期の履修をシミュレーション</span><span>›</span></button>
+      <div class="card" id="graduation-checker">
+        <div class="card-label">GRADUATION</div>
+        <div class="card-title">卒業に向けた履修計画</div>
+        <div id="graduation-content"></div>
+      </div>
+      <div class="card" id="subject-selection-area">
+        <div class="card-label">ENROLLMENT</div>
+        <div class="card-title">履修科目を選択</div>
+        <label class="search-label" for="subject-search">科目名・コードで検索</label>
+        <input type="search" id="subject-search" class="settings-search" placeholder="科目名・科目コード" autocomplete="off">
+        <p class="settings-note">過去の学期で選んだ科目は、次の学期から候補に表示しません。すでに今学期にも選んでいる科目は記録を保持し、ここで解除できます。</p>
+        <div id="subject-filters" class="filter-row"></div>
+        <div id="subject-list"></div>
+      </div>
+      <div class="card" id="open-date-card">
+        <div class="card-label">SCHEDULE</div>
+        <div class="card-title">科目開講日一覧</div>
+        <div id="open-date-list"></div>
+      </div>
+      <div class="card" id="enrolled-summary">
+        <div class="card-label">SELECTED</div>
+        <div class="card-title">選択中の科目</div>
+        <div id="enrolled-list"></div>
+        <div id="enrolled-stats" class="enrolled-stats"></div>
+      </div>
+      </div>
+      <div id="settings-guide" role="tabpanel" aria-labelledby="settings-tab-guide" hidden>
+        <div class="card guide-intro">
+          <div class="card-label">STUDENT GUIDE</div>
+          <div class="card-title">必要な情報を、すぐに。</div>
+          <p>端末に読み込んだ非公開の要約です。見出しをタップして読めます。</p>
+          <label class="search-label" for="guide-search">学生ガイドを検索</label>
+          <input type="search" id="guide-search" class="settings-search" placeholder="例：卒業、GPA、エントリー" autocomplete="off">
+          <p id="guide-search-status" role="status" aria-live="polite"></p>
+          <p class="guide-version"></p>
+        </div>
+        <div id="student-guide-list"></div>
+      </div>
+      <div id="settings-planning" role="tabpanel" aria-labelledby="settings-tab-planning" hidden>
+      <div class="card">
+        <div class="card-label">CALENDAR</div><div class="card-title">端末カレンダーに書き出す</div>
+        <p class="settings-note">選択中の学期の予定を.icsファイルにします。確定した日時だけを出力し、概算・時刻未確認の予定は含めません。</p>
+        <div class="calendar-options">
+          <label><input type="checkbox" id="calendar-lessons" checked>授業締切</label>
+          <label><input type="checkbox" id="calendar-exams" checked>期末締切</label>
+          <label><input type="checkbox" id="calendar-applications" checked>申請予定</label>
+        </div>
+        <button type="button" class="data-transfer-btn primary" id="calendar-export-btn" onclick="exportStudyCalendar()">カレンダーを出力</button>
+        <p class="settings-note">日本時間で登録した時刻が端末の時間帯に合わせて表示されます。出力後の変更・削除は自動同期されません。再取り込みでは重複する場合があるため、専用カレンダーへの取り込みがおすすめです。通知はカレンダー側で設定してください。</p>
+        <p id="calendar-export-status" class="settings-note" role="status" aria-live="polite"></p>
+      </div>
+      <div id="application-panel"></div>
+      </div>
+      <div id="settings-data" role="tabpanel" aria-labelledby="settings-tab-data" hidden>
+      <div class="card">
+        <div class="card-label">APP UPDATE</div><div class="card-title">アプリの更新 <span id="app-version"></span></div>
+        <p class="settings-note">起動時・アプリに戻ったときに新版を確認します。GitHubへのアップロード後は、公開が完了してからオンラインで開いてください。</p>
+        <button type="button" class="data-transfer-btn" id="app-update-btn">更新を確認</button>
+        <p id="app-update-status" class="settings-note" role="status" aria-live="polite"></p>
+      </div>
+      <div class="card"><div class="card-label">PRIVATE DATA</div><h2 class="card-title">非公開データ</h2>
+        <p class="settings-note">大学の日程・ガイド・科目情報・生活時間はこの端末内に保存しています。専用JSONやバックアップはGitHubに載せないでください。</p>
+        <button class="data-transfer-btn" data-private-import>非公開データを読み直す</button><p data-private-status role="status" class="settings-note"></p>
+      </div>
+      <div class="card" id="data-transfer-card">
+        <div class="card-label">DATA</div>
+        <div class="card-title">データの引き継ぎ</div>
+        <p class="data-transfer-description">非公開資料・生活時間・履修・進捗・成績・小テスト・評価配分・期末・自分の予定・⭐の目標・🍑の学習日・履修シミュレーション・朝6時の固定予定をまとめてバックアップできます。同じURLでの通常更新では、端末の記録をそのまま引き継ぎます。</p>
+        <div class="data-transfer-actions">
+          <button type="button" class="data-transfer-btn primary" id="data-export-btn">バックアップを保存</button>
+          <button type="button" class="data-transfer-btn" id="data-import-btn">バックアップを復元</button>
+          <input type="file" id="data-import-input" accept="application/json,.json" hidden>
+        </div>
+        <div class="data-transfer-note">復元すると、現在この端末にあるすべての学習記録がバックアップの内容に置き換わります。旧形式のバックアップも読み込めます。端末間の自動同期はありません。講義資料は別管理です。「資料」から暗号化資料を再保存してください。</div>
+        <div id="data-transfer-status" class="data-transfer-status" role="status" aria-live="polite"></div>
+      </div>
+      </div>
+      <div id="settings-records" role="tabpanel" aria-labelledby="settings-tab-records" hidden><div id="study-records-content"></div></div>
+      <div id="settings-help" role="tabpanel" aria-labelledby="settings-tab-help" hidden><div id="app-help-content"></div></div>
+    </div>
+
+    <div class="page" id="page-simulation"><button type="button" class="inline-link simulation-back" onclick="activatePage('settings')">‹ 設定へ戻る</button><div id="simulation-content"></div></div>
+
+    <div class="page" id="page-materials"><button type="button" class="data-transfer-btn material-setup-back" id="materials-setup-back" onclick="activatePage('today')" hidden>‹ 学習管理の初期設定</button><div id="materials-content"></div></div>
+
+  </main>
+
+  <nav class="nav">
+    <button class="nav-btn active" data-page="today">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      今日
+    </button>
+    <button class="nav-btn" data-page="schedule">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/></svg>
+      予定
+    </button>
+    <button class="nav-btn" data-page="progress">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      進捗
+    </button>
+    <button class="nav-btn" data-page="badges">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
+      バッジ
+    </button>
+    <button class="nav-btn" data-page="materials">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3h11l5 5v13H4z"/><path d="M15 3v6h5M8 13h8M8 17h8"/></svg>
+      資料
+    </button>
+  </nav>
+
+  <script src="./data.js"></script>
+  <script src="./curriculum.js"></script>
+  <script src="./attendance.js"></script>
+  <script src="./study-records.js"></script>
+  <script src="./badge-candidates.js"></script>
+  <script src="./enrollment-simulation.js"></script>
+  <script src="./quiz-records.js"></script>
+  <script src="./app-help.js"></script>
+  <script src="./calendar-export.js"></script>
+  <script src="./pwa-update.js"></script>
+  <script src="./render-today.js"></script>
+  <script src="./render-today-timetable.js"></script>
+  <script src="./render-today-cards.js"></script>
+  <script src="./render-settings.js"></script>
+  <script src="./render-schedule.js"></script>
+  <script src="./render-badges.js"></script>
+  <script src="./render-progress.js"></script>
+  <script src="./render-deadlines.js"></script>
+  <script src="./data-transfer.js"></script>
+  <script src="./student-guide.js"></script>
+  <script src="./study-planner.js"></script>
+  <script src="./private-data.js"></script>
+  <script src="./materials.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

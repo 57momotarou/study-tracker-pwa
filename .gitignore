@@ -1,0 +1,36 @@
+# Private learning data: never commit (including generated/encrypted output)
+*.pdf
+*.PDF
+*.ppt
+*.PPT
+*.pptx
+*.PPTX
+*.mstudy
+*.mstudy.*
+*.zip
+*.docx
+*.xlsx
+*.webp
+*.jpeg
+*.jpg
+private-materials/
+private/
+materials/
+downloads/
+__pycache__/
+*.pyc
+.env*
+*.png
+*.gif
+*.tif
+*.tiff
+*.csv
+*.doc
+*.json
+!manifest.json
+
+# Public application icons only
+!/icon-180.png
+!/icon-192.png
+!/icon-512.png
+!/icon-512-maskable.png

@@ -2,18 +2,15 @@
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
-from create_material import gui as manual_gui
-from sync_materials import load_config, sync_dir, packages_dir, read_package, register_material, remove_material, package_info
+from sync_materials import sync_dir, packages_dir, read_package, register_material, remove_material, package_info
+from material_transfer import load_library_config, export_batch
 
 def main():
     folder = sync_dir()
-    cfg = load_config(folder)
-    if cfg is None:
-        manual_gui()
-        return
+    cfg = load_library_config(folder)
     root = tk.Tk()
     root.title("Study Tracker | 資料管理")
-    root.geometry("760x510")
+    root.geometry("840x570")
     root.minsize(540,380)
     frame = ttk.Frame(root,padding=16)
     frame.pack(fill="both",expand=True)
@@ -45,7 +42,7 @@ def main():
                     index[node]=(subject,b["id"])
                 except Exception:
                     errors+=1
-            status.set(f"{len(subjects)}科目を表示中。"+(f" 読めない資料が{errors}件あります（削除せず保持）。" if errors else " 同じWi-FiでiPhoneに同期します。"))
+            status.set(f"{len(subjects)}科目を表示中。"+(f" 読めない資料が{errors}件あります（削除せず保持）。" if errors else " 「iPhone用に書き出す」から一括ファイルを作れます。"))
         except Exception as exc:
             status.set("資料一覧を読み込めませんでした。")
             messagebox.showerror("資料一覧",str(exc),parent=root)
@@ -83,7 +80,7 @@ def main():
         ids=[doc] if doc else [i for s,i in index.values() if s==subject and i]
         if not ids:return
         what="選択した資料" if doc else f"「{subject}」の資料 {len(ids)}件"
-        if not messagebox.askyesno("削除の確認",what+"を削除しますか？\n次の同期でiPhoneの同期済み資料からも削除されます。\n元PDFと削除済みの暗号化ファイルはPCに残ります。",parent=root):return
+        if not messagebox.askyesno("削除の確認",what+"を削除しますか？\n次の一括取り込みでiPhoneの同じPCから取り込んだ資料にも反映されます。\n元PDFと削除済みの暗号化ファイルはPCに残ります。",parent=root):return
         try:
             for i in ids:remove_material(folder,i)
         except Exception as exc:messagebox.showerror("削除",str(exc),parent=root)
@@ -92,6 +89,39 @@ def main():
         if busy:return
         if tree.selection():tree.selection_remove(*tree.selection())
         add("slide" if messagebox.askyesno("新しい科目","スライドを登録しますか？\n「いいえ」でまとめ資料を登録します。",parent=root) else "summary")
+    def export():
+        nonlocal busy
+        if busy:return
+        output=folder/"exports"
+        if output.is_symlink():
+            messagebox.showerror("保存先","書き出し先のフォルダを確認してください。",parent=root);return
+        output.mkdir(exist_ok=True)
+        name=filedialog.asksaveasfilename(title="USBまたはPCの非公開フォルダに保存（クラウド・Gitは不可）",initialdir=output,
+            initialfile="study-materials.mstudybatch",defaultextension=".mstudybatch",filetypes=[("一括資料","*.mstudybatch")],parent=root)
+        if not name:return
+        busy=True
+        try:
+            def progress(msg):
+                status.set(msg);root.update()
+            n,d=export_batch(folder,cfg,Path(name),progress)
+            status.set(f"書き出し完了：{n}件。iPhoneの「資料」から読み込んでください。")
+            messagebox.showinfo("書き出し完了",f"登録資料：{n}件／削除情報：{d}件。\nUSBメモリなどでiPhoneに移し、学習アプリの「PCから一括取り込み」を選びます。\n初回だけ取り込みキーを入力します。キーは同じファイルに含まれていません。",parent=root)
+        except Exception as exc:
+            messagebox.showerror("書き出しできませんでした",str(exc),parent=root)
+        finally:busy=False
+    def show_key():
+        if busy:return
+        modal=tk.Toplevel(root);modal.title("iPhone用の取り込みキー");modal.transient(root)
+        ttk.Label(modal,text="初回だけ自分のiPhoneに入力します。第三者に共有しないでください。",padding=12).pack()
+        value=tk.StringVar(value=cfg["secret"]);entry=ttk.Entry(modal,textvariable=value,width=48,state="readonly");entry.pack(padx=12,pady=6)
+        def copy():
+            modal.clipboard_clear();modal.clipboard_append(cfg["secret"]);label.configure(text="コピーしました。入力後はクリップボードを消してください。")
+        label=ttk.Label(modal,text="以前の接続キーがあれば、そのまま使用します。",padding=12)
+        ttk.Button(modal,text="コピー",command=copy).pack(pady=4);label.pack()
+        ttk.Button(modal,text="閉じる",command=modal.destroy).pack(pady=(0,12))
+    transfer=ttk.Frame(frame);transfer.pack(fill="x",pady=(5,0))
+    ttk.Button(transfer,text="iPhone用に書き出す",command=export).pack(side="left",padx=(0,8))
+    ttk.Button(transfer,text="取り込みキーを表示",command=show_key).pack(side="left")
     ttk.Button(toolbar,text="新しい科目",command=new_subject).pack(side="left",padx=(0,6))
     ttk.Button(toolbar,text="＋ スライド",command=lambda:add("slide")).pack(side="left",padx=6)
     ttk.Button(toolbar,text="＋ まとめ資料",command=lambda:add("summary")).pack(side="left",padx=6)
@@ -102,4 +132,6 @@ def main():
     root.mainloop()
 
 if __name__ == "__main__":
-    main()
+    try:main()
+    except Exception as exc:
+        root=tk.Tk();root.withdraw();messagebox.showerror("Study Tracker",str(exc),parent=root);root.destroy()

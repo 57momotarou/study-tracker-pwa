@@ -17,7 +17,7 @@ const server=http.createServer((req,res)=>{const url=new URL(req.url,'http://loc
     const open=()=>page.getByRole('button',{name:'資料・一問一答を使う'}).click();
     await open();
     await page.getByText('暗号化資料を手動で読み込む').click();
-    await page.locator('#materials-content input[type=file]').setInputFiles(pack);
+    await page.getByLabel('学習資料ファイル').setInputFiles(pack);
     await page.getByLabel('資料のパスフレーズ').fill('wrong-password');
     await page.getByRole('button',{name:'資料を読み込む'}).click();
     await page.getByText('パスフレーズが違うか、ファイルが破損しています。').waitFor();

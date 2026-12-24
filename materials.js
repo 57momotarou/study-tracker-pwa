@@ -119,7 +119,7 @@ async function renderMaterialsPage() {
       root.append(materialEl('h2','科目別資料','material-heading'));
       const box=materialCard();
       const manual=materialEl('details');manual.append(materialEl('summary','暗号化資料を手動で読み込む'));
-      manual.append(materialStatus('同期を使わない場合は、PCで作成した暗号化資料を手動で読み込めます。'));
+      manual.append(materialStatus('以前の個別暗号化資料（.mstudy）も引き続き読み込めます。一括ファイルは上の欄から選択してください。'));
       const form=materialEl('form',undefined,'material-form');form.dataset.dirty='false';
       const file=materialEl('input');file.type='file';file.accept='.mstudy,application/octet-stream';file.required=true;file.setAttribute('aria-label','学習資料ファイル');
       const pw=materialEl('input');pw.type='password';pw.placeholder='資料のパスフレーズ';pw.required=true;pw.autocomplete='off';pw.setAttribute('aria-label','資料のパスフレーズ');
@@ -127,7 +127,6 @@ async function renderMaterialsPage() {
       const status=materialStatus('');form.append(file,pw,submit,status);form.addEventListener('input',()=>{form.dataset.dirty='true';});
       form.addEventListener('submit',async e=>{
         e.preventDefault();if(materialBusy||!file.files[0]||!pw.value)return;
-        if(materialSyncRunning){status.textContent='同期の終了後に読み込んでください。';return;}
         materialBusy=true;dataTransferInProgress=true;submit.disabled=true;status.textContent='端末内で復号・保存しています…';
         try{
           const selected=file.files[0];if(selected.size>MATERIAL_MAX)throw new Error('1資料は100MBまでです。PCで分割してください。');
@@ -176,8 +175,7 @@ async function renderMaterialsPage() {
       }
       if(rows.length){search.addEventListener('input',filter);list.append(search,items);filter();}
       root.append(list);
-      const sync=renderMaterialSyncPanel();
-      root.append(sync,box);
+      root.append(renderMaterialTransferPanel(),box);
       return;
     }
     root.append(materialStatus('資料を読み込み中…'));
@@ -199,7 +197,7 @@ async function renderMaterialsPage() {
       const more=materialEl('details');more.append(materialEl('summary','ファイル管理'));
       more.append(materialButton('原本PDFを保存',()=>materialSaveFile(new Blob([materialDecode(bundle.pdf)],{type:'application/pdf'}),isSummary?'summary.pdf':'slide.pdf')),
         materialButton('暗号化資料を再保存',()=>materialSaveFile(bundle.original,'study-material.mstudy')),
-        materialButton('この端末から削除',async()=>{if(materialSyncRunning){alert('同期の終了後に削除してください。');return;}if(confirm('この端末内の資料を削除しますか？ 元のPCファイルは削除されません。PCに同期対象がある場合は次回再取得します。')){try{await materialStore('delete',bundle.id);materialGo('library');}catch(e){alert(e.message);}}}));
+        materialButton('この端末から削除',async()=>{if(materialBusy){alert('取り込みの終了後に削除してください。');return;}if(confirm('この端末内の資料を削除しますか？ 元のPCファイルは削除されません。PCから次に一括取り込みしたときに再取得する場合があります。')){try{await materialStore('delete',bundle.id);materialGo('library');}catch(e){alert(e.message);}}}));
       card.append(more);root.append(card);return;
     }
     if(materialView.screen==='summary'){

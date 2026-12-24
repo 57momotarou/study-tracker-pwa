@@ -7,6 +7,8 @@
 *.PPTX
 *.mstudy
 *.mstudy.*
+*.mstudybatch
+*.mstudybatch.*
 *.zip
 *.docx
 *.xlsx

@@ -1,4 +1,5 @@
 """Private, read-only HTTPS material sync on an explicitly selected home LAN."""
+import base64
 import hashlib
 import hmac
 import http.server
@@ -16,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from create_material import MAX_PACKAGE, build_bundle, encrypt_bundle, private_dir
+from create_material import MAX_PACKAGE, ENCRYPTED, FORMAT, build_bundle, encrypt_bundle, private_dir
 
 PORT = 8766
 PROTOCOL = "study-material-sync-v1"
@@ -151,15 +152,73 @@ def setup(root, host, origin, previous=None):
     packages_dir(root)
     return cfg, fingerprint
 
-def register_material(path, subject, title, cfg, progress=lambda _: None, root=None):
+def register_material(path, subject, title, cfg, progress=lambda _: None, root=None, kind="slide", generator=None):
     root = sync_dir() if root is None else root
     folder = packages_dir(root)
-    bundle = build_bundle(path, subject, title, progress)
+    kwargs = {"kind":kind}
+    if generator is not None:
+        kwargs["generator"] = generator
+    bundle = build_bundle(path, subject, title, progress, **kwargs)
+    # Replacing a v77 slide of the same subject retains its original ID.
+    legacy_id = hashlib.sha256(base64.b64decode(bundle["pdf"])).hexdigest()
+    legacy = folder / (legacy_id + ".mstudy")
+    if kind == "slide" and legacy.exists():
+        old = read_package(legacy, cfg)
+        if old["subject"] == bundle["subject"] and old.get("kind","slide") == "slide":
+            bundle["id"] = legacy_id
     progress("同期用に暗号化して保存しています…")
     data = encrypt_bundle(bundle, derive(cfg["secret"], "material"))
     output = folder / (bundle["id"] + ".mstudy")
     atomic_write(output, data)
     return output, len(bundle["questions"]), sum(not p["summary"] for p in bundle["pages"])
+
+def read_package(path, cfg):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PACKAGE:
+        raise ValueError("資料ファイルを確認してください。")
+    envelope = json.loads(path.read_bytes())
+    if envelope.get("format") != ENCRYPTED or envelope.get("version") != 1:
+        raise ValueError("暗号化資料ではありません。")
+    salt = base64.b64decode(envelope["salt"], validate=True)
+    nonce = base64.b64decode(envelope["nonce"], validate=True)
+    if len(salt) != 16 or len(nonce) != 12:
+        raise ValueError("暗号化形式が正しくありません。")
+    key = hashlib.pbkdf2_hmac("sha256", derive(cfg["secret"], "material").encode(), salt, 600000, 32)
+    bundle = json.loads(AESGCM(key).decrypt(nonce, base64.b64decode(envelope["ciphertext"], validate=True), (ENCRYPTED+"/1").encode()))
+    if bundle.get("format") != FORMAT or bundle.get("version") != 1 or bundle.get("id") != path.stem:
+        raise ValueError("資料の識別情報が一致しません。")
+    if bundle.get("kind","slide") not in ("slide","summary"):
+        raise ValueError("資料の種類を確認してください。")
+    return bundle
+
+def trash_dir(root):
+    path = root / "trash"
+    if path.is_symlink():
+        raise ValueError("削除済み資料のフォルダを確認してください。")
+    path.mkdir(exist_ok=True)
+    return path
+
+def remove_material(root, material_id):
+    if not HEX.fullmatch(material_id):
+        raise ValueError("資料の識別情報を確認してください。")
+    path = packages_dir(root) / (material_id + ".mstudy")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("資料が見つかりません。")
+    # Explicit deletion only. Retain encrypted contents outside the active catalog.
+    os.replace(path, trash_dir(root) / path.name)
+
+def deleted_ids(folder, active):
+    trash = folder.parent / "trash"
+    if trash.is_symlink():
+        raise ValueError("削除済み資料のフォルダを確認してください。")
+    if not trash.exists():
+        return []
+    ids = sorted(p.stem for p in trash.glob("*.mstudy")
+                 if HEX.fullmatch(p.stem) and not p.is_symlink() and p.is_file()
+                 and p.stem not in active and not (folder / p.name).exists())
+    if len(ids) > 3000:
+        raise ValueError("削除済み資料が多すぎます。")
+    return ids
 
 def revision(st):
     return f"{st.st_mtime_ns:x}-{st.st_size:x}"
@@ -228,7 +287,8 @@ def make_handler(cfg, folder, allow_loopback=False):
                 self._send(401, cors=True); return
             if self.path == "/v1/catalog":
                 try:
-                    data = json.dumps({"format": PROTOCOL, "items": package_info(folder)}, separators=(",", ":")).encode("ascii")
+                    items = package_info(folder)
+                    data = json.dumps({"format": PROTOCOL, "items": items, "deleted": deleted_ids(folder, {i["id"] for i in items})}, separators=(",", ":")).encode("ascii")
                     self._send(200, len(data), cors=True); self.wfile.write(data)
                 except (OSError, ValueError):
                     self._send(503, cors=True)

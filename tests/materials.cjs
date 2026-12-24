@@ -16,12 +16,13 @@ const server=http.createServer((req,res)=>{const url=new URL(req.url,'http://loc
     // The independent materials feature can open without any school data.
     const open=()=>page.getByRole('button',{name:'資料・一問一答を使う'}).click();
     await open();
+    await page.getByText('暗号化資料を手動で読み込む').click();
     await page.locator('#materials-content input[type=file]').setInputFiles(pack);
-    await page.locator('#materials-content input[type=password]').fill('wrong-password');
+    await page.getByLabel('資料のパスフレーズ').fill('wrong-password');
     await page.getByRole('button',{name:'資料を読み込む'}).click();
     await page.getByText('パスフレーズが違うか、ファイルが破損しています。').waitFor();
     assert.equal(await page.evaluate(async()=> (await materialStore('all')).length),0);
-    await page.locator('#materials-content input[type=password]').fill('test-password-123');
+    await page.getByLabel('資料のパスフレーズ').fill('test-password-123');
     await page.getByRole('button',{name:'資料を読み込む'}).click();
     await page.getByRole('heading',{name:'Synthetic lecture'}).waitFor();
     await page.getByRole('button',{name:'選択式で始める'}).click();

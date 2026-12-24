@@ -27,6 +27,14 @@ with tempfile.TemporaryDirectory() as d:
     q=bundle["questions"][0]
     assert q["sources"][0]["page"]==1 and q["aliases"]==["ALPHA"]
     assert not bundle["pages"][1]["summary"]
+    def must_not_generate(*args):
+        raise AssertionError("summary called AI")
+    summary=m.build_bundle(pdf,"Synthetic subject","Summary",generator=must_not_generate,kind="summary")
+    slide=m.build_bundle(pdf,"Synthetic subject","Slide",generator=mock_generator,kind="slide")
+    other=m.build_bundle(pdf,"Other synthetic subject","Slide",generator=mock_generator,kind="slide")
+    assert summary["kind"]=="summary" and not summary["questions"] and not any(p["summary"] for p in summary["pages"])
+    assert slide["kind"]=="slide" and len(slide["questions"])==1 and not any(p["summary"] for p in slide["pages"])
+    assert len({summary["id"],slide["id"],other["id"],bundle["id"]})==4
     encrypted=m.encrypt_bundle(bundle,sys.argv[2] if len(sys.argv)>2 else "test-password-123")
     envelope=json.loads(encrypted)
     assert envelope["format"]==m.ENCRYPTED and b"Sample code" not in encrypted

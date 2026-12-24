@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'study-tracker-app-cache-';
-const CACHE = `${CACHE_PREFIX}v77`;
+const CACHE = `${CACHE_PREFIX}v78`;
 const APP_SHELL = [
   './',
   './index.html',

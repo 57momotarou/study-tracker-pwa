@@ -17,11 +17,12 @@ with tempfile.TemporaryDirectory() as d:
     assert not (root/"root-key.pem").exists()
     secret=cfg["secret"]
     assert sync.derive(secret,"material")!=sync.derive(secret,"auth")
-    bundle={"id":"a"*64,"title":"Synthetic test","subject":"Synthetic subject"}
+    bundle={"format":m.FORMAT,"version":1,"id":"a"*64,"title":"Synthetic test","subject":"Synthetic subject"}
     raw=m.encrypt_bundle(bundle,sync.derive(secret,"material"))
     assert b"Synthetic" not in raw
     p=root/"packages"/(bundle["id"]+".mstudy")
     sync.atomic_write(p,raw)
+    assert sync.read_package(p,cfg)["subject"]=="Synthetic subject"
     # Unrecognized and plain files never appear as readable packages.
     (root/"packages"/"ignore.pdf").write_bytes(b"synthetic")
     plain=root/"packages"/("b"*64+".mstudy");plain.write_bytes(b"not encrypted")
@@ -58,7 +59,23 @@ with tempfile.TemporaryDirectory() as d:
         status, headers, _=request("OPTIONS","/v1/catalog",{"Origin":origin,"Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"authorization"})
         assert status==204 and headers["Access-Control-Allow-Private-Network"]=="true"
         assert request("OPTIONS","/v1/catalog",{"Origin":"https://wrong.example","Access-Control-Request-Method":"GET"})[0]==403
+        sync.remove_material(root,bundle["id"])
+        assert (root/"trash"/p.name).read_bytes()==raw and not p.exists()
+        data=json.loads(request("GET","/v1/catalog",h)[2])
+        assert bundle["id"] in data["deleted"] and not any(i["id"]==bundle["id"] for i in data["items"])
+        sync.atomic_write(p,raw)
+        assert bundle["id"] not in json.loads(request("GET","/v1/catalog",h)[2])["deleted"]
         server.shutdown();thread.join()
     try: sync.lan_ip("8.8.8.8");raise AssertionError("public IP accepted")
     except ValueError: pass
+    import fitz
+    pdf=root/"synthetic.pdf"
+    with fitz.open() as doc:
+        doc.new_page().insert_text((50,50),"Synthetic summary text")
+        doc.save(pdf)
+    def unexpected(*args):raise AssertionError("Summary must not invoke AI")
+    summary, count, _=sync.register_material(pdf,"Synthetic subject","Summary",cfg,root=root,kind="summary",generator=unexpected)
+    assert count==0 and sync.read_package(summary,cfg)["kind"]=="summary"
+    sync.remove_material(root,summary.stem)
+    assert summary.stem in sync.deleted_ids(root/"packages",set())
     print("PASS verified TLS, origin/host/auth gating, ciphertext-only transfer, revision checks, CORS")

@@ -22,7 +22,8 @@ function renderToday() {
     else if (late>=1) alertRows.push(`<div class="alert alert-warn">📌 <b>${s.name}</b> 学習${late}コマ遅れ — 優先受講を</div>`);
   });
   alertsEl.innerHTML = alertRows.join('');
-  renderStudyNotices(sem,today);
+  // Temporarily hidden: keep the deadline calculations and the lower deadline list.
+  if(!document.getElementById('study-notices')?.hidden) renderStudyNotices(sem,today);
 
   // TODAY 時間割カード
   renderTodayTimetable(subjects, sem, semId);

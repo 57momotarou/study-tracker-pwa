@@ -7,6 +7,9 @@ vm.runInContext(fs.readFileSync(path.join(root,'materials.js'),'utf8'),ctx);
   ctx.envelope=JSON.parse(fs.readFileSync(pack,'utf8'));
   await assert.rejects(vm.runInContext("decryptMaterialBundle(envelope,'bad-password')",ctx),/パスフレーズ/);
   ctx.bundle=await vm.runInContext("decryptMaterialBundle(envelope,'test-password-123')",ctx);
+  assert.equal(ctx.bundle.kind,"slide");
+  assert.equal(vm.runInContext("validateMaterialBundle({...bundle,kind:'summary',questions:[]}).kind",ctx),"summary");
+  assert.throws(()=>vm.runInContext("validateMaterialBundle({...bundle,kind:'summary'})",ctx),/出典/);
   assert.equal(ctx.bundle.pages.length,2);assert.equal(ctx.bundle.questions.length,1);
   assert.equal(ctx.bundle.questions[0].sources[0].page,1);
   for(const [expr,expected] of [

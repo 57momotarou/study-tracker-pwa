@@ -1,4 +1,4 @@
-const APP_VERSION = '77';
+const APP_VERSION = '78';
 let pwaRegistration = null;
 let pendingAppReload = false;
 let appReloadStarted = false;

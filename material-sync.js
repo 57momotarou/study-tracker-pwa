@@ -83,7 +83,10 @@ function validateMaterialSyncCatalog(input) {
       throw new Error('PCの同期データ形式が正しくありません。');
     ids.add(item.id);
   }
-  return input.items;
+  const deleted=input.deleted===undefined?[]:input.deleted;
+  if(!Array.isArray(deleted)||deleted.length>3000||deleted.some(id=>typeof id!=='string'||! /^[a-f0-9]{64}$/.test(id)||ids.has(id))||new Set(deleted).size!==deleted.length)
+    throw new Error('PCの削除情報が正しくありません。');
+  return {items:input.items,deleted};
 }
 async function fetchMaterialSyncCatalog(cfg) {
   const file=await materialSyncRequest(cfg,'/v1/catalog',512*1024,12000);
@@ -96,15 +99,15 @@ async function runMaterialSync(manual=false) {
   if(!manual&&Date.now()-materialSyncLastAttempt<30000) return;
   materialSyncLastAttempt=Date.now();materialSyncRunning=true;
   showMaterialSyncStatus('PCの新しい資料を確認しています…');
-  let changed=0;
+  let changed=0, removed=0;
   try {
-    const [items,rows,source,password]=await Promise.all([
+    const [{items,deleted},rows,source,password]=await Promise.all([
       fetchMaterialSyncCatalog(cfg),materialStore('all'),materialSyncDerive(cfg.secret,'source'),materialSyncDerive(cfg.secret,'material')
     ]);
     const current=new Map(rows.map(r=>[r.id,r]));
     for(const item of items) {
       const tag=source+':'+item.revision;
-      if(current.get(item.id)?.syncRevision===tag)continue;
+      if(current.get(item.id)?.syncRevision===tag || (current.has(item.id)&&!current.get(item.id).syncRevision))continue;
       const latest=getMaterialSyncConfig();
       if(!latest||latest.secret!==cfg.secret||latest.host!==cfg.host||materialBusy||
         (document.getElementById('page-materials')?.classList.contains('active')&&materialView.screen!=='library')) break;
@@ -119,12 +122,21 @@ async function runMaterialSync(manual=false) {
       await materialStore('put',{...bundle,original:file,importedAt:Date.now(),syncRevision:tag});
       changed++;
     }
-    showMaterialSyncStatus(changed ? changed+'件の資料を同期しました。' : 'PCとの確認が完了しました。');
+    for(const id of deleted){
+      const latest=getMaterialSyncConfig();
+      if(!latest||latest.secret!==cfg.secret||latest.host!==cfg.host||materialBusy||
+        (document.getElementById('page-materials')?.classList.contains('active')&&materialView.screen!=='library'))break;
+      // Only explicit PC deletions from the same connection, never manual imports.
+      if(current.get(id)?.syncRevision?.startsWith(source+':')){
+        await materialStore('delete',id);removed++;
+      }
+    }
+    showMaterialSyncStatus(changed||removed ? changed+'件更新・'+removed+'件削除しました。' : 'PCとの確認が完了しました。');
   } catch(err) {
     showMaterialSyncStatus((changed?changed+'件は同期済み。':'')+(err.message||'同期に失敗しました。'));
   } finally {
     materialSyncRunning=false;
-    if(changed && materialView.screen==='library' && document.getElementById('page-materials')?.classList.contains('active') &&
+    if((changed||removed) && materialView.screen==='library' && document.getElementById('page-materials')?.classList.contains('active') &&
        !document.querySelector('#materials-content form[data-dirty="true"]'))renderMaterialsPage();
   }
 }
@@ -137,13 +149,13 @@ function renderMaterialSyncPanel() {
     const auto=materialEl('input');auto.type='checkbox';auto.checked=cfg.auto;
     const label=materialEl('label',undefined,'material-option');label.append(auto,materialEl('span','アプリを開いたときに自動同期'));
     auto.addEventListener('change',()=>{try{localStorage.setItem(MATERIAL_SYNC_SETTINGS,JSON.stringify({...cfg,auto:auto.checked}));if(auto.checked)runMaterialSync(true);}catch{auto.checked=cfg.auto;showMaterialSyncStatus('設定を保存できませんでした。');}});
-    box.append(label,button,materialButton('接続設定を解除',()=>{
+    const settings=materialEl('details');settings.append(materialEl('summary','接続設定'),label,materialButton('接続設定を解除',()=>{
       if(materialSyncRunning){showMaterialSyncStatus('同期の終了後に解除してください。');return;}
       if(confirm('PCとの接続設定だけ解除します。保存済み資料は消しません。')){
         try{localStorage.removeItem(MATERIAL_SYNC_SETTINGS);materialSyncMessage='';renderMaterialsPage();}catch{showMaterialSyncStatus('設定を解除できません。');}
       }
     }));
-    box.append(status);return box;
+    box.append(button,status,settings);return box;
   }
   const details=materialEl('details');details.append(materialEl('summary','PCと接続する'));
   const form=materialEl('form',undefined,'material-form');form.dataset.dirty='false';

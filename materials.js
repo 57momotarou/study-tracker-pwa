@@ -4,6 +4,7 @@ const MATERIAL_ENCRYPTED = 'my-study-tracker-materials-encrypted';
 const MATERIAL_MAX = 100 * 1024 * 1024;
 let materialDBPromise, materialView = {screen:'library'}, materialSession = null;
 let materialRenderToken = 0, materialImageURL = null, materialBusy = false;
+const materialOpenSubjects = new Set();
 
 function materialText(v, max=4000) { return typeof v==='string' && v.trim().length>0 && v.length<=max; }
 function materialObject(v) { return v!==null && typeof v==='object' && !Array.isArray(v); }
@@ -20,7 +21,8 @@ function validateMaterialBundle(v) {
   const fail=()=>{throw new Error('学習資料の形式または出典が正しくありません。PCで生成し直してください。');};
   if(!materialObject(v)||v.format!==MATERIAL_FORMAT||v.version!==1||!materialText(v.title,200)||!materialText(v.subject,100)||
     typeof v.id!=='string'||!/^[a-f0-9]{64}$/.test(v.id)||!materialB64(v.pdf)||!Array.isArray(v.pages)||!v.pages.length||v.pages.length>300||
-    !Array.isArray(v.questions)||v.questions.length>600) fail();
+    !Array.isArray(v.questions)||v.questions.length>600||
+    (v.kind!==undefined&&!['slide','summary'].includes(v.kind))||(v.kind==='summary'&&v.questions.length)) fail();
   // Blobに変換する前にPDF/JPEGのマジックバイトを確認。SVG/HTMLや外部URLは受け付けない。
   if(!v.pdf.startsWith('JVBERi0')) fail();
   const pages=v.pages.map((p,i)=>{
@@ -36,7 +38,7 @@ function validateMaterialBundle(v) {
       q.sources.some(s=>!materialObject(s)||!Number.isInteger(s.page)||s.page<1||s.page>pages.length||!materialText(s.quote,1000)))fail();
     return {prompt:q.prompt,answer:q.answer,explanation:q.explanation,aliases:q.aliases,choices:q.choices,sources:q.sources.map(s=>({page:s.page,quote:s.quote}))};
   });
-  return {format:MATERIAL_FORMAT,version:1,id:v.id,title:v.title,subject:v.subject,pdf:v.pdf,pages,questions};
+  return {format:MATERIAL_FORMAT,version:1,id:v.id,kind:v.kind||'slide',title:v.title,subject:v.subject,pdf:v.pdf,pages,questions};
 }
 function materialDecode(s) {
   const raw=atob(s), bytes=new Uint8Array(raw.length);
@@ -72,7 +74,7 @@ async function materialStore(action,value) {
     const write=action==='put'||action==='delete', tx=db.transaction(write?['materials','metadata']:[action==='all'?'metadata':'materials'],write?'readwrite':'readonly');
     const store=tx.objectStore(action==='all'?'metadata':'materials');
     const req=action==='all'?store.getAll():action==='get'?store.get(value):action==='put'?store.put(value):store.delete(value);
-    if(action==='put')tx.objectStore('metadata').put({id:value.id,title:value.title,subject:value.subject,pageCount:value.pages.length,questionCount:value.questions.length,importedAt:value.importedAt,syncRevision:value.syncRevision||null});
+    if(action==='put')tx.objectStore('metadata').put({id:value.id,kind:value.kind||'slide',title:value.title,subject:value.subject,pageCount:value.pages.length,questionCount:value.questions.length,importedAt:value.importedAt,syncRevision:value.syncRevision||null});
     if(action==='delete')tx.objectStore('metadata').delete(value);
     tx.oncomplete=()=>resolve(req.result);
     tx.onabort=tx.onerror=()=>reject(new Error('端末に資料を保存・読み込みできません。空き容量をご確認ください。'));
@@ -114,9 +116,10 @@ async function renderMaterialsPage() {
   const token=++materialRenderToken;materialReleaseImage();root.replaceChildren();
   try {
     if(materialView.screen==='library'){
-      root.append(materialEl('h2','学習資料','material-heading'),renderMaterialSyncPanel());
-      const box=materialCard('手動で資料を読み込む');
-      box.append(materialStatus('同期を使わない場合は、PCで作成した暗号化資料を手動で読み込めます。'));
+      root.append(materialEl('h2','科目別資料','material-heading'));
+      const box=materialCard();
+      const manual=materialEl('details');manual.append(materialEl('summary','暗号化資料を手動で読み込む'));
+      manual.append(materialStatus('同期を使わない場合は、PCで作成した暗号化資料を手動で読み込めます。'));
       const form=materialEl('form',undefined,'material-form');form.dataset.dirty='false';
       const file=materialEl('input');file.type='file';file.accept='.mstudy,application/octet-stream';file.required=true;file.setAttribute('aria-label','学習資料ファイル');
       const pw=materialEl('input');pw.type='password';pw.placeholder='資料のパスフレーズ';pw.required=true;pw.autocomplete='off';pw.setAttribute('aria-label','資料のパスフレーズ');
@@ -137,36 +140,64 @@ async function renderMaterialsPage() {
         }catch(err){status.textContent=err.message||'読み込みに失敗しました。';}
         finally{materialBusy=false;dataTransferInProgress=false;submit.disabled=false;}
       });
-      box.append(form);root.append(box);
+      manual.append(form);box.append(manual);
       const rows=await materialStore('all');if(token!==materialRenderToken)return;
-      const list=materialCard('保存済み');
-      if(!rows.length)list.append(materialStatus('保存済みの資料はありません。'));
+      const list=materialCard('科目一覧');
+      if(!rows.length)list.append(materialStatus('PCでスライドやまとめ資料を登録すると、科目ごとに表示されます。'));
       const search=materialEl('input');search.type='search';search.placeholder='科目・資料名で探す';search.setAttribute('aria-label','資料を検索');
       const items=materialEl('div',undefined,'material-list');
-      function filter(){items.replaceChildren();const s=search.value.toLowerCase();for(const item of rows.sort((a,b)=>b.importedAt-a.importedAt)){
-        if(![item.title,item.subject].some(t=>t.toLowerCase().includes(s)))continue;
-        const b=materialEl('button',undefined,'material-list-item');b.type='button';
-        b.append(materialEl('strong',item.title),materialEl('span',item.subject+' · '+item.pageCount+'ページ · '+item.questionCount+'問'));
-        b.addEventListener('click',()=>materialGo('detail',{id:item.id}));items.append(b);
-      }}
-      if(rows.length){search.addEventListener('input',filter);list.append(search,items);filter();}root.append(list);return;
+      const groups=new Map();
+      for(const item of rows.sort((a,b)=>b.importedAt-a.importedAt)){
+        if(!groups.has(item.subject))groups.set(item.subject,[]);
+        groups.get(item.subject).push(item);
+      }
+      function filter(){
+        items.replaceChildren();const q=search.value.trim().toLowerCase();
+        for(const [subject,docs] of groups){
+          const visible=docs.filter(d=>[subject,d.title].some(t=>t.toLowerCase().includes(q)));
+          if(!visible.length)continue;
+          const group=materialEl('details',undefined,'material-subject');group.open=groups.size===1||!!q||materialOpenSubjects.has(subject);
+          group.addEventListener('toggle',()=>{if(group.open)materialOpenSubjects.add(subject);else materialOpenSubjects.delete(subject);});
+          const heading=materialEl('summary',undefined,'material-subject-title');
+          heading.append(materialEl('strong',subject),materialEl('span',docs.length+'件'));group.append(heading);
+          for(const [kind,label] of [['slide','スライド・一問一答'],['summary','まとめ資料']]){
+            const selected=visible.filter(item=>(item.kind||'slide')===kind);
+            if(!selected.length)continue;
+            group.append(materialEl('h3',label,'material-heading'));
+            for(const item of selected){
+              const b=materialEl('button',undefined,'material-list-item');b.type='button';
+              b.append(materialEl('strong',item.title),materialEl('span',item.pageCount+'ページ'+(kind==='slide'?' · '+item.questionCount+'問':'')));
+              b.addEventListener('click',()=>materialGo('detail',{id:item.id}));group.append(b);
+            }
+          }
+          items.append(group);
+        }
+        if(!items.childNodes.length)items.append(materialStatus('該当する資料はありません。'));
+      }
+      if(rows.length){search.addEventListener('input',filter);list.append(search,items);filter();}
+      root.append(list);
+      const sync=renderMaterialSyncPanel();
+      root.append(sync,box);
+      return;
     }
     root.append(materialStatus('資料を読み込み中…'));
     const bundle=await materialStore('get',materialView.id);if(token!==materialRenderToken)return;
     root.replaceChildren();
     if(!bundle){materialGo('library');return;}
     if(materialView.screen==='detail'){
-      const card=materialCard(bundle.title);card.append(materialButton('‹ 資料一覧',()=>materialGo('library')),materialEl('p',bundle.subject+' · '+bundle.pages.length+'ページ · '+bundle.questions.length+'問','settings-note'));
+      const isSummary=bundle.kind==='summary';
+      const card=materialCard(bundle.title);card.append(materialButton('‹ 資料一覧',()=>materialGo('library')),materialEl('p',bundle.subject+' · '+(isSummary?'まとめ資料':'スライド')+' · '+bundle.pages.length+'ページ'+(isSummary?'':' · '+bundle.questions.length+'問'),'settings-note'));
       const actions=materialEl('div',undefined,'material-actions');
-      actions.append(materialButton('スライドを読む',()=>materialGo('slide',{id:bundle.id,page:1,back:'detail'})),materialButton('まとめを読む',()=>materialGo('summary',{id:bundle.id})));
+      actions.append(materialButton(isSummary?'まとめ資料を読む':'スライドを読む',()=>materialGo('slide',{id:bundle.id,page:1,back:'detail'}),true));
+      if(!isSummary&&bundle.pages.some(p=>p.summary))actions.append(materialButton('まとめを読む',()=>materialGo('summary',{id:bundle.id})));
       card.append(actions);
       if(bundle.questions.length){card.append(materialEl('h3','一問一答','material-heading'));
         const quiz=materialEl('div',undefined,'material-actions');
         quiz.append(materialButton('選択式で始める',()=>beginMaterialSession(bundle,'choice'),true),materialButton('記述式で始める',()=>beginMaterialSession(bundle,'written')));
         card.append(quiz,materialStatus('記述式は登録された正解・別表記との一致で採点します。AI生成問題の正誤は元資料で確認してください。'));
-      }else card.append(materialStatus('生成済みの問題はありません。'));
+      }else if(!isSummary)card.append(materialStatus('生成済みの問題はありません。'));
       const more=materialEl('details');more.append(materialEl('summary','ファイル管理'));
-      more.append(materialButton('原本PDFを保存',()=>materialSaveFile(new Blob([materialDecode(bundle.pdf)],{type:'application/pdf'}),'slide.pdf')),
+      more.append(materialButton('原本PDFを保存',()=>materialSaveFile(new Blob([materialDecode(bundle.pdf)],{type:'application/pdf'}),isSummary?'summary.pdf':'slide.pdf')),
         materialButton('暗号化資料を再保存',()=>materialSaveFile(bundle.original,'study-material.mstudy')),
         materialButton('この端末から削除',async()=>{if(materialSyncRunning){alert('同期の終了後に削除してください。');return;}if(confirm('この端末内の資料を削除しますか？ 元のPCファイルは削除されません。PCに同期対象がある場合は次回再取得します。')){try{await materialStore('delete',bundle.id);materialGo('library');}catch(e){alert(e.message);}}}));
       card.append(more);root.append(card);return;
@@ -179,8 +210,9 @@ async function renderMaterialsPage() {
     }
     if(materialView.screen==='slide'){
       const n=Math.max(1,Math.min(bundle.pages.length,materialView.page||1)),p=bundle.pages[n-1],back=materialView.back||'detail';
-      const card=materialCard('スライド');card.append(materialButton('‹ 戻る',()=>materialGo(back,{id:bundle.id})),materialEl('p',bundle.title+' · '+n+' / '+bundle.pages.length,'settings-note'));
-      const image=materialEl('img');image.alt='スライド '+n+' ページ';image.className='material-slide';
+      const label=bundle.kind==='summary'?'まとめ資料':'スライド';
+      const card=materialCard(label);card.append(materialButton('‹ 戻る',()=>materialGo(back,{id:bundle.id})),materialEl('p',bundle.title+' · '+n+' / '+bundle.pages.length,'settings-note'));
+      const image=materialEl('img');image.alt=label+' '+n+' ページ';image.className='material-slide';
       materialImageURL=URL.createObjectURL(new Blob([materialDecode(p.image)],{type:'image/jpeg'}));image.src=materialImageURL;
       const frame=materialEl('div',undefined,'material-slide-frame');frame.append(image);const zoom=materialButton('拡大表示',()=>{const on=frame.classList.toggle('zoomed');zoom.textContent=on?'全体表示':'拡大表示';zoom.setAttribute('aria-pressed',String(on));if(!on)frame.scrollLeft=0;});zoom.setAttribute('aria-pressed','false');card.append(zoom,frame);
       const nav=materialEl('div',undefined,'material-actions'),prev=materialButton('‹ 前のページ',()=>materialGo('slide',{id:bundle.id,page:n-1,back})),next=materialButton('次のページ ›',()=>materialGo('slide',{id:bundle.id,page:n+1,back}));prev.disabled=n===1;next.disabled=n===bundle.pages.length;nav.append(prev,next);card.append(nav);root.append(card);return;

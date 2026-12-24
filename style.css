@@ -1027,3 +1027,16 @@ input, select, textarea { font-size:16px; }
 /* 資料・一問一答は学校別データが未登録でも利用可能。 */
 .needs-private-data #page-materials.active {display:block!important}
 .material-setup-back:not([hidden]) {margin-bottom:12px;width:100%}
+
+/* Subject folders keep document types together without extra navigation. */
+#today-alerts[hidden],#study-notices[hidden]{display:none!important}
+.material-subject{border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;min-width:0}
+.material-subject-title{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none}
+.material-subject-title::before{content:"▸";flex-shrink:0;color:var(--text2)}
+.material-subject[open] .material-subject-title::before{content:"▾"}
+.material-subject-title strong{flex:1;color:var(--text);overflow-wrap:anywhere}
+.material-subject-title span{font-size:12px;white-space:nowrap}
+.material-subject .material-heading{margin:14px 0 6px}
+.material-subject .material-list-item{width:100%;margin:6px 0}
+.material-card details .material-form{margin-top:12px}
+.material-card .material-option input[type=checkbox]{width:18px;padding:0}

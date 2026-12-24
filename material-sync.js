@@ -8,14 +8,20 @@ let materialSyncRunning = false, materialSyncMessage = '', materialSyncLastAttem
 function validateMaterialSyncConfig(input) {
   if (!input || typeof input.host !== 'string' || typeof input.secret !== 'string' || !MATERIAL_SYNC_SECRET.test(input.secret))
     throw new Error('PCのIPv4と43文字の接続キーを確認してください。');
-  const host = input.host.trim();
+  const host = validateMaterialSyncHost(input.host);
+  return {host, secret:input.secret, auto:input.auto !== false};
+}
+
+function validateMaterialSyncHost(value) {
+  if(typeof value!=='string')throw new Error('PCのIPv4を入力してください。');
+  const host=value.trim();
   const parts = host.split('.');
   if (parts.length !== 4 || parts.some(x => !/^(0|[1-9]\d{0,2})$/.test(x) || Number(x)>255))
     throw new Error('PCに表示されたIPv4（数字とピリオド）を入力してください。');
   const [a,b] = parts.map(Number);
   if (!(a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168)))
     throw new Error('自宅LANのプライベートIPv4のみ接続できます。');
-  return {host, secret:input.secret, auto:input.auto !== false};
+  return host;
 }
 
 function getMaterialSyncConfig() {
@@ -49,7 +55,8 @@ async function materialSyncRequest(config,path,maxBytes,timeout=30000) {
       headers:{Authorization:'Bearer '+auth},signal:controller.signal
     });
     if (response.status===401) throw new Error('接続キーが違います。PCの同期ウィンドウを確認してください。');
-    if (!response.ok) throw new Error('PCが資料を準備中か、接続設定に問題があります。');
+    if (response.status===503) throw new Error('PCの資料フォルダを読み込めません。PCの同期ウィンドウを確認してください。');
+    if (!response.ok) throw new Error('PCに接続できましたが、同期設定に問題があります。');
     const declared=response.headers.get('content-length');
     if (declared!==null && Number(declared)>maxBytes) throw new Error('同期データが大きすぎます。');
     // Do not buffer unbounded responses, even if the server sends no length.
@@ -68,7 +75,7 @@ async function materialSyncRequest(config,path,maxBytes,timeout=30000) {
     return new Blob(chunks);
   } catch(err) {
     if (err.name==='AbortError'||err instanceof TypeError)
-      throw new Error('PCに接続できません。同じWi-Fi・PCの同期起動・証明書の設定を確認してください。以前の資料はそのまま使えます。');
+      throw new Error('PCとの通信を開始できません。下の「接続できないとき」を開いて確認してください。登録済み資料は残ります。');
     throw err;
   } finally {clearTimeout(timer);}
 }
@@ -89,7 +96,7 @@ function validateMaterialSyncCatalog(input) {
   return {items:input.items,deleted};
 }
 async function fetchMaterialSyncCatalog(cfg) {
-  const file=await materialSyncRequest(cfg,'/v1/catalog',512*1024,12000);
+  const file=await materialSyncRequest(cfg,'/v1/catalog',512*1024,35000);
   return validateMaterialSyncCatalog(JSON.parse(await file.text()));
 }
 async function runMaterialSync(manual=false) {
@@ -140,6 +147,31 @@ async function runMaterialSync(manual=false) {
        !document.querySelector('#materials-content form[data-dirty="true"]'))renderMaterialsPage();
   }
 }
+function materialSyncTroubleshooting(getHost) {
+  const details=materialEl('details',undefined,'material-sync-checklist');
+  details.append(materialEl('summary','接続できないとき'));
+  const guide=materialEl('ol');
+  for(const instruction of [
+    'PCの start-sync.cmd を起動したままにし、「待機中」と表示されているか確認します。',
+    'PCとiPhoneを同じ自宅Wi-Fi（有線LANでも同じネットワークなら可）に接続します。PCのIPが変更されていないか確認します。',
+    'PCで作った公開証明書だけをiPhoneに移し、構成プロファイルをインストール後、設定 → 一般 → 情報 → 証明書信頼設定で、該当する自分のPCの証明書を信頼します。',
+    'ローカルネットワークへのアクセスを求められたら、自宅のPCとの接続に限り許可します。',
+    '下のボタンでPCへの接続をSafariで確認します。証明書の警告が出たら進まず、証明書の設定を確認します。'
+  ])guide.append(materialEl('li',instruction));
+  const check=materialButton('PCへの接続を確認（Safari）',()=>{
+    try{
+      const host=validateMaterialSyncHost(getHost());
+      // Only a top-level, deliberately initiated connection; no key in URL.
+      window.open('https://'+host+':'+MATERIAL_SYNC_PORT+'/', '_blank','noopener,noreferrer');
+    }catch(err){showMaterialSyncStatus(err.message);}
+  });
+  details.append(guide,check,materialStatus('「PC同期に到達しました」と出る場合は、通信と証明書の確認ができています。旧版PCでは403または空白が表示されることがあります。開けない場合は、PC側の待機状態・LAN・証明書をご確認ください。'));
+  return details;
+}
+function materialSyncField(label,input) {
+  const field=materialEl('label',undefined,'material-sync-field');
+  field.append(materialEl('span',label),input);return field;
+}
 function renderMaterialSyncPanel() {
   const box=materialCard('PC同期'), cfg=getMaterialSyncConfig();
   const status=materialStatus(materialSyncMessage||(cfg?'登録済み。自宅Wi-Fiで同期できます。':'初回だけPCとの接続を設定してください。'));
@@ -155,27 +187,28 @@ function renderMaterialSyncPanel() {
         try{localStorage.removeItem(MATERIAL_SYNC_SETTINGS);materialSyncMessage='';renderMaterialsPage();}catch{showMaterialSyncStatus('設定を解除できません。');}
       }
     }));
-    box.append(button,status,settings);return box;
+    box.append(button,status,settings,materialSyncTroubleshooting(()=>cfg.host));return box;
   }
   const details=materialEl('details');details.append(materialEl('summary','PCと接続する'));
   const form=materialEl('form',undefined,'material-form');form.dataset.dirty='false';
   const host=materialEl('input');host.type='text';host.placeholder='例：192.168.1.20';host.inputMode='url';host.required=true;host.autocomplete='off';host.setAttribute('aria-label','PCのIPv4');
   const secret=materialEl('input');secret.type='password';secret.placeholder='PCに表示された接続キー';secret.required=true;secret.autocapitalize='none';secret.autocomplete='off';secret.spellcheck=false;secret.setAttribute('aria-label','PCの接続キー');
   const submit=materialButton('接続して保存',()=>{},true);submit.type='submit';
-  form.append(materialStatus('PCの start-sync.cmd を起動し、PC専用の公開証明書をiPhoneに設定してから入力します。資料はGitHubやクラウドへ送信しません。'),host,secret,submit);
+  const clear=materialButton('入力をクリア',()=>{host.value='';secret.value='';form.dataset.dirty='false';showMaterialSyncStatus('入力をクリアしました。');if(typeof applyPendingUpdate==='function')applyPendingUpdate();});
+  form.append(materialStatus('最初にPCの start-sync.cmd を起動し、iPhoneにPC専用の公開証明書を設定してください。'),materialSyncField('PCのIPv4',host),materialSyncField('接続キー（43文字）',secret),submit,clear);
   form.addEventListener('input',()=>form.dataset.dirty='true');
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(submit.disabled||materialSyncRunning)return;
-    submit.disabled=true;showMaterialSyncStatus('接続を確認しています…');
+    submit.disabled=true;clear.disabled=true;document.activeElement?.blur?.();showMaterialSyncStatus('接続を確認しています…');
     try{
       const config=validateMaterialSyncConfig({host:host.value.trim(),secret:secret.value.trim(),auto:true});
       await fetchMaterialSyncCatalog(config);
       localStorage.setItem(MATERIAL_SYNC_SETTINGS,JSON.stringify(config));
       secret.value='';form.dataset.dirty='false';materialSyncMessage='接続設定を保存しました。';renderMaterialsPage();runMaterialSync(true);
     }catch(err){showMaterialSyncStatus(err.message||'接続できません。');}
-    finally{submit.disabled=false;}
+    finally{submit.disabled=false;clear.disabled=false;}
   });
-  details.append(form);box.append(details,status);return box;
+  details.append(form);box.append(details,status,materialSyncTroubleshooting(()=>host.value));return box;
 }
 function setupMaterialSync() {
   const attempt=()=>runMaterialSync(false);

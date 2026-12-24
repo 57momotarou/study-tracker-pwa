@@ -81,8 +81,18 @@ test('新規端末でバックアップからマスター・記録を復元',()=
 });
 test('資料機能は同じ保存形式と回答判定を維持',()=>{
  assert.equal(run('MATERIAL_FORMAT'),'my-study-tracker-materials');
- assert.equal(run('APP_VERSION'),'78');
+ assert.equal(run('APP_VERSION'),'79');
  assert.equal(run('studyAnswerCorrect({answer:"ABC",aliases:[]}," ＡＢＣ。 ","written")'),true);
  assert.equal(run('studyAnswerCorrect({answer:"ABC",aliases:[]},"AB","written")'),false);
+});
+test('モバイル：キーボード時だけナビを隠し、閉じたら復元',()=>{
+ const t=(extra)=>run('keyboardViewportOpen('+JSON.stringify({baseline:850,layoutHeight:850,visibleHeight:500,scale:1,editing:true,wasOpen:false,touch:true,...extra})+')');
+ assert.equal(t({}),true);
+ assert.equal(t({visibleHeight:850}),false);
+ assert.equal(t({editing:false,wasOpen:true}),true);
+ assert.equal(t({editing:false,wasOpen:true,visibleHeight:840}),false);
+ assert.equal(t({touch:false}),false);
+ assert.equal(t({scale:2}),false);
+ assert.equal(t({editing:false}),false);
 });
 console.log(count+' tests passed');

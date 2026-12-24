@@ -43,6 +43,13 @@ with tempfile.TemporaryDirectory() as d:
                 res=conn.getresponse();return res.status,dict(res.getheaders()),res.read()
             finally:conn.close()
         h={"Origin":origin,"Authorization":auth}
+        status,headers,body=request("GET","/",{})
+        assert status==200 and "PC同期に到達しました" in body.decode()
+        assert "Access-Control-Allow-Origin" not in headers and secret.encode() not in body and b"Synthetic" not in body
+        assert request("GET","/",{"Origin":"https://wrong.example"})[0]==403
+        assert request("GET","/",{"Host":"example.invalid"})[0]==403
+        assert request("GET","/v1/catalog",{})[0]==403
+        assert request("GET","/connection.json",{})[0]==403
         status, headers, body=request("GET","/v1/catalog",h)
         assert status==200 and headers["Access-Control-Allow-Origin"]==origin and headers["Cache-Control"]=="no-store"
         items=json.loads(body)["items"]

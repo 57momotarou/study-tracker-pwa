@@ -18,7 +18,7 @@ const KEYS = {
 let state = { currentSemesterId:1, enrollments:{}, progress:{}, records:{}, applications:[], privateData:null, badgePreferences:{goals:[],confirmedManual:[]}, planSnapshots:{}, simulation:{}, activeSubjectFilter:'all' };
 
 document.addEventListener('DOMContentLoaded', () => {
-  loadState(); setupNav(); setupDataTransfer(); setupSettingsHub(); setupPrivateData(); setupCalendarTouchGuard(); setupLessonInteractions(); setupScheduleRefresh(); render(); registerSW(); setupMaterialSync();
+  loadState(); setupNav(); setupKeyboardViewport(); setupDataTransfer(); setupSettingsHub(); setupPrivateData(); setupCalendarTouchGuard(); setupLessonInteractions(); setupScheduleRefresh(); render(); registerSW(); setupMaterialSync();
 });
 
 const SAVE_JOURNAL = 'cp-save-journal-v1';
@@ -239,6 +239,41 @@ function showStorageWarning() {
 // ============================================================
 // ナビゲーション
 // ============================================================
+// On mobile the software keyboard resizes the visual viewport, not always the
+// layout viewport. Hide the fixed tab bar while typing and restore only once
+// the keyboard animation has finished. Never disable pinch zoom.
+function keyboardViewportOpen({baseline,layoutHeight,visibleHeight,scale,editing,wasOpen,touch}) {
+  return Boolean(touch && (editing||wasOpen) && Math.abs(scale-1)<0.05 &&
+    Math.max(baseline,layoutHeight)-visibleHeight>Math.max(100,Math.max(baseline,layoutHeight)*0.14));
+}
+function setupKeyboardViewport() {
+  const viewport=window.visualViewport, root=document.documentElement;
+  const touch=window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints>0;
+  if(!touch)return;
+  let baseline=Math.max(window.innerHeight,root.clientHeight),width=root.clientWidth,frame=0,open=false,timer=0;
+  const editing=()=>document.activeElement?.matches('textarea:not([readonly]),input:not([readonly]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]):not([type=hidden]):not([type=color]),[contenteditable="true"]');
+  function update(){
+    frame=0;
+    const layoutHeight=Math.max(window.innerHeight,root.clientHeight),visibleHeight=viewport?.height||window.innerHeight,scale=viewport?.scale||1;
+    if(Math.abs(width-root.clientWidth)>60){width=root.clientWidth;baseline=layoutHeight;open=false;}
+    const active=editing();
+    open=keyboardViewportOpen({baseline,layoutHeight,visibleHeight,scale,editing:active,wasOpen:open,touch});
+    if(!open&&!active&&Math.abs(scale-1)<0.05)baseline=layoutHeight;
+    root.classList.toggle('keyboard-open',open);
+    if(open)root.style.setProperty('--app-visible-height',visibleHeight+'px');else root.style.removeProperty('--app-visible-height');
+  }
+  function schedule(){if(!frame)frame=window.requestAnimationFrame(update);}
+  function settle(){schedule();window.clearTimeout(timer);timer=window.setTimeout(schedule,350);}
+  viewport?.addEventListener('resize',settle);
+  viewport?.addEventListener('scroll',schedule);
+  window.addEventListener('resize',settle);
+  window.addEventListener('orientationchange',settle);
+  window.addEventListener('pageshow',settle);
+  document.addEventListener('focusin',settle);
+  document.addEventListener('focusout',settle);
+  document.addEventListener('visibilitychange',settle);
+  update();
+}
 function setupNav() {
   document.getElementById('header-settings-btn').addEventListener('click', () => {
     activatePage('settings');

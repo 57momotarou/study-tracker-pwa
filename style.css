@@ -23,7 +23,7 @@
   --blue: #3b82f6;
   --radius: 14px;
   --radius-sm: 8px;
-  --nav-h: 84px;
+  --nav-h: 60px;
   --header-h: 54px;
 }
 
@@ -100,7 +100,7 @@ body {
 .nav {
   position: fixed;
   bottom: 0; left: 0; right: 0;
-  height: var(--nav-h);
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: rgba(10,14,26,0.95);
   backdrop-filter: blur(12px);
@@ -1040,3 +1040,17 @@ input, select, textarea { font-size:16px; }
 .material-subject .material-list-item{width:100%;margin:6px 0}
 .material-card details .material-form{margin-top:12px}
 .material-card .material-option input[type=checkbox]{width:18px;padding:0}
+
+/* The keyboard takes over the bottom of the screen, not the navigation. */ 
+html.keyboard-open .nav{visibility:hidden;pointer-events:none}
+html.keyboard-open body{min-height:var(--app-visible-height,100dvh);padding-bottom:16px}
+html.keyboard-open .update-pending{bottom:12px}
+@media(pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]),textarea,select{font-size:max(16px,1em)}
+}
+.material-sync-checklist{padding:8px 0;line-height:1.7;color:var(--text2);font-size:13px}
+.material-sync-checklist ol{padding-left:20px}
+.material-sync-checklist li{margin:6px 0}
+.material-sync-checklist button{margin-top:8px}
+.material-sync-field{display:grid;gap:5px;min-width:0}
+.material-sync-field span{color:var(--text2);font-size:12px}

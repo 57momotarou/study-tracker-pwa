@@ -1,4 +1,4 @@
-# Study Tracker v78
+# Study Tracker v79
 
 履修計画、学習記録・成績、予定、バッジ、講義資料・一問一答を端末内で管理する汎用の静的PWAです。
 

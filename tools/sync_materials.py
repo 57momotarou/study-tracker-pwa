@@ -245,9 +245,7 @@ def make_handler(cfg, folder, allow_loopback=False):
         def setup(self):
             super().setup()
             self.connection.settimeout(25)
-        def _ok_origin(self):
-            if self.headers.get("Origin") != origin:
-                return False
+        def _ok_peer(self):
             if self.headers.get("Host") != f"{host}:{self.server.server_address[1]}":
                 return False
             try:
@@ -255,6 +253,11 @@ def make_handler(cfg, folder, allow_loopback=False):
                 return (allow_loopback and ip.is_loopback) or any(ip in network for network in PRIVATE)
             except ValueError:
                 return False
+        def _ok_origin(self):
+            return self._ok_peer() and self.headers.get("Origin") == origin
+        def _diagnostic(self, message):
+            # Fixed messages only, never raw headers, paths or credentials.
+            print("接続確認:", message, flush=True)
         def _send(self, status, length=0, typ="application/json", cors=False):
             self.send_response(status)
             self.send_header("Content-Type", typ)
@@ -268,10 +271,10 @@ def make_handler(cfg, folder, allow_loopback=False):
             self.end_headers()
         def do_OPTIONS(self):
             if not self._ok_origin() or self.headers.get("Access-Control-Request-Method") != "GET":
-                self._send(403); return
+                self._diagnostic("接続元または許可するアプリのURLが一致しません。"); self._send(403); return
             requested = {v.strip().lower() for v in self.headers.get("Access-Control-Request-Headers", "").split(",") if v.strip()}
             if requested - {"authorization"}:
-                self._send(403); return
+                self._diagnostic("許可されていないリクエストです。"); self._send(403); return
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET")
@@ -280,16 +283,26 @@ def make_handler(cfg, folder, allow_loopback=False):
             self.send_header("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
+            self._diagnostic("アプリからの接続要求を受信しました。")
         def do_GET(self):
+            # A direct Safari navigation is the one unauthenticated endpoint.
+            # It is constant plaintext and never reveals catalog, keys, IP or origin.
+            if self.path == "/" and self._ok_peer() and self.headers.get("Origin") is None:
+                data = "PC同期に到達しました。安全な通信が確立しました。学習アプリに戻り、接続キーを入力してください。".encode("utf-8")
+                self._send(200, len(data), "text/plain; charset=utf-8")
+                self.wfile.write(data)
+                self._diagnostic("Safariなどからの直接接続を確認しました。")
+                return
             if not self._ok_origin():
-                self._send(403); return
+                self._diagnostic("接続元または許可するアプリのURLが一致しません。"); self._send(403); return
             if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + auth):
-                self._send(401, cors=True); return
+                self._diagnostic("接続キーが一致しません。"); self._send(401, cors=True); return
             if self.path == "/v1/catalog":
                 try:
                     items = package_info(folder)
                     data = json.dumps({"format": PROTOCOL, "items": items, "deleted": deleted_ids(folder, {i["id"] for i in items})}, separators=(",", ":")).encode("ascii")
                     self._send(200, len(data), cors=True); self.wfile.write(data)
+                    self._diagnostic("認証に成功しました。同期できます。")
                 except (OSError, ValueError):
                     self._send(503, cors=True)
                 return
@@ -325,6 +338,8 @@ def make_server(cfg, root, port=PORT, testing=False):
     context.load_cert_chain(root / "server.pem", root / "server-key.pem")
     class LocalTLSServer(http.server.ThreadingHTTPServer):
         daemon_threads = True
+        def handle_error(self, request, client_address):
+            print("接続確認: 通信が中断されました。証明書の設定・Wi-Fiを確認してください。", flush=True)
         def get_request(self):
             conn, addr = super().get_request()
             try:
@@ -353,16 +368,20 @@ def main():
         origin = input("学習アプリのURL（HTTPS）: ").strip()
         cfg, fp = setup(root, host, origin, cfg)
         print("初回だけ iPhone にこのPCの公開証明書を安全な方法で転送してください。")
-        print(root / "sync-trust.mobileconfig")
         print("公開証明書のみ:", root / "sync-trust.cer")
         print("証明書のSHA-256指紋:", fp)
         print("server-key.pem や connection.json は転送・公開しないでください。")
     print("\nアプリの「資料」→「PC同期」に入力（第三者には教えない）:")
     print("PCのIPv4:", cfg["host"])
     print("接続キー:", cfg["secret"])
+    print("許可した学習アプリ:", cfg["origin"])
+    print("iPhoneに移す公開証明書プロファイル:", root / "sync-trust.mobileconfig")
+    print("iPhoneのSafariで接続確認:", f"https://{cfg['host']}:{PORT}/")
+    print("証明書の警告が出たら進まず、公開証明書の設定を確認してください。")
+    print("iPhoneの設定 → 一般 → 情報 → 証明書信頼設定で自分のPCの証明書を信頼してください。")
     print("このウィンドウを開いている間だけ同期します。終了は Ctrl+C。")
     with make_server(cfg, root) as server:
-        print("待機中。Windowsファイアウォールは自宅のプライベートネットワークのみ許可してください。")
+        print("待機中。Windowsファイアウォールは自宅のプライベートネットワークのみ許可してください。", flush=True)
         server.serve_forever()
 
 if __name__ == "__main__":
